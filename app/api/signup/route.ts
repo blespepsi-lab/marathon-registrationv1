@@ -26,7 +26,8 @@ export async function POST(request: Request) {
       !mobile ||
       !age ||
       !categoryId ||
-      !tshirtSize ||
+      tshirtSize === undefined ||
+      tshirtSize === null ||
       !password
     ) {
       return Response.json(
@@ -45,13 +46,16 @@ export async function POST(request: Request) {
     const participantMobile = String(mobile).trim();
     const participantAge = Number(age);
     const selectedCategoryId = Number(categoryId);
-    const selectedTshirtSize = String(tshirtSize);
+    const selectedTshirtSize = String(tshirtSize).trim();
     const participantPassword = String(password);
 
     // 3. Validate name
-    if (participantName.length > 150) {
+    if (
+      !participantName ||
+      participantName.length > 150
+    ) {
       return Response.json(
-        { success: false, message: "Name is too long." },
+        { success: false, message: "Enter a valid name." },
         { status: 400 }
       );
     }
@@ -106,9 +110,14 @@ export async function POST(request: Request) {
     }
 
     // 8. Validate T-shirt size
-    if (!["M", "L", "XL", "XXL"].includes(selectedTshirtSize)) {
+    const validTshirtSizes = ["36", "38", "40", "42", "44"];
+
+    if (!validTshirtSizes.includes(selectedTshirtSize)) {
       return Response.json(
-        { success: false, message: "Select a valid T-shirt size." },
+        {
+          success: false,
+          message: "Select a valid T-shirt size (36, 38, 40, 42 or 44).",
+        },
         { status: 400 }
       );
     }
@@ -125,6 +134,19 @@ export async function POST(request: Request) {
     }
 
     // 10. Verify selected adult race category
+    if (
+      !Number.isInteger(selectedCategoryId) ||
+      selectedCategoryId <= 0
+    ) {
+      return Response.json(
+        {
+          success: false,
+          message: "Invalid adult registration category.",
+        },
+        { status: 400 }
+      );
+    }
+
     const categoryResult = await sql`
       SELECT category_id, category_name
       FROM race_categories
@@ -207,6 +229,10 @@ export async function POST(request: Request) {
       SELECT participant_id, registration_id
       FROM new_participant;
     `;
+
+    if (result.length === 0) {
+      throw new Error("Participant registration was not completed.");
+    }
 
     // 14. Return participant ID and registration ID
     return Response.json(
