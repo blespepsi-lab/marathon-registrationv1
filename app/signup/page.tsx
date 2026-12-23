@@ -11,6 +11,7 @@ type RaceCategory = {
   fee_paise: number;
 };
 
+<<<<<<< HEAD
 type CreatedParticipant = {
   participantId: string;
   registrationId: string;
@@ -76,10 +77,13 @@ declare global {
 const whatsappGroupLink =
   process.env.NEXT_PUBLIC_WHATSAPP_GROUP_LINK || "";
 
+=======
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
 function SignupForm() {
   const searchParams = useSearchParams();
   const categoryId = searchParams.get("category");
 
+<<<<<<< HEAD
   const [category, setCategory] =
     useState<RaceCategory | null>(null);
 
@@ -105,6 +109,11 @@ function SignupForm() {
 
   const [verifiedRegistration, setVerifiedRegistration] =
     useState<VerifiedRegistration | null>(null);
+=======
+  const [category, setCategory] = useState<RaceCategory | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
 
   const [form, setForm] = useState({
     name: "",
@@ -118,7 +127,10 @@ function SignupForm() {
     confirmPassword: "",
   });
 
+<<<<<<< HEAD
   // Load selected category.
+=======
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
   useEffect(() => {
     async function loadCategory() {
       try {
@@ -126,7 +138,11 @@ function SignupForm() {
         const data = await response.json();
 
         if (!response.ok || !data.success) {
+<<<<<<< HEAD
           throw new Error("Unable to load categories.");
+=======
+          throw new Error("Unable to load categories");
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
         }
 
         const selected = data.categories.find(
@@ -146,6 +162,7 @@ function SignupForm() {
 
         setForm((previous) => ({
           ...previous,
+<<<<<<< HEAD
           gender:
             selected.category_name === "Men"
               ? "Male"
@@ -155,6 +172,12 @@ function SignupForm() {
         setError(
           "Unable to load category details. Please try again."
         );
+=======
+          gender: selected.category_name === "Men" ? "Male" : "Female",
+        }));
+      } catch {
+        setError("Unable to load category details.");
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
       } finally {
         setLoading(false);
       }
@@ -169,9 +192,13 @@ function SignupForm() {
   }, [categoryId]);
 
   function handleChange(
+<<<<<<< HEAD
     event: React.ChangeEvent<
       HTMLInputElement | HTMLSelectElement
     >
+=======
+    event: React.ChangeEvent<HTMLInputElement>
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
   ) {
     const { name, value } = event.target;
 
@@ -181,6 +208,7 @@ function SignupForm() {
     }));
   }
 
+<<<<<<< HEAD
   // Load Razorpay Checkout.
   async function loadRazorpayScript(): Promise<boolean> {
     if (window.Razorpay) {
@@ -221,20 +249,32 @@ function SignupForm() {
 
     if (form.password !== form.confirmPassword) {
       setError("Password and Confirm Password do not match.");
+=======
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (form.password !== form.confirmPassword) {
+      alert("Password and Confirm Password do not match.");
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
       return;
     }
 
     if (form.password.length < 8) {
+<<<<<<< HEAD
       setError("Password must contain at least 8 characters.");
       return;
     }
 
     if (!/^[6-9]\d{9}$/.test(form.mobile)) {
       setError("Enter a valid 10-digit Indian mobile number.");
+=======
+      alert("Password must contain at least 8 characters.");
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
       return;
     }
 
     if (!form.tshirtSize) {
+<<<<<<< HEAD
       setError("Please select your T-shirt size.");
       return;
     }
@@ -503,6 +543,15 @@ function SignupForm() {
     } finally {
       setPaying(false);
     }
+=======
+      alert("Please select your T-shirt size.");
+      return;
+    }
+
+    alert(
+      "Signup form design completed. Database connection will be added next."
+    );
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
   }
 
   if (loading) {
@@ -513,6 +562,7 @@ function SignupForm() {
     );
   }
 
+<<<<<<< HEAD
   if (error && !category) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6">
@@ -522,12 +572,20 @@ function SignupForm() {
           href="/register"
           className="font-bold text-blue-700"
         >
+=======
+  if (error || !category) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6">
+        <p className="text-center text-red-600">{error}</p>
+        <a href="/register" className="font-bold text-blue-700">
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
           Back to Registration
         </a>
       </main>
     );
   }
 
+<<<<<<< HEAD
   if (!category) return null;
 
   return (
@@ -541,6 +599,14 @@ function SignupForm() {
             href="/register"
             className="text-sm text-blue-200"
           >
+=======
+  return (
+    <main className="min-h-screen bg-gray-50">
+
+      <header className="bg-blue-950 px-6 py-7 text-white">
+        <div className="mx-auto max-w-4xl">
+          <a href="/register" className="text-sm text-blue-200">
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
             ← Back to Registration
           </a>
 
@@ -549,6 +615,7 @@ function SignupForm() {
           </h1>
 
           <p className="mt-2 text-blue-200">
+<<<<<<< HEAD
             YMCA & CSI St. Peter's Church, Sivakasi
           </p>
 
@@ -556,20 +623,31 @@ function SignupForm() {
             Marathon 2027
           </p>
 
+=======
+            Sivakasi Marathon 2027
+          </p>
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
         </div>
       </header>
 
       <div className="mx-auto max-w-4xl px-6 py-10">
 
+<<<<<<< HEAD
         {/* SELECTED RACE CATEGORY */}
         <div className="mb-7 rounded-2xl border border-blue-200 bg-blue-50 p-6">
 
+=======
+        <div className="mb-7 rounded-2xl border border-blue-200 bg-blue-50 p-6">
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
           <p className="text-sm font-semibold uppercase tracking-wider text-blue-700">
             Selected Race Category
           </p>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
+<<<<<<< HEAD
 
+=======
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
             <div>
               <h2 className="text-2xl font-extrabold text-blue-950">
                 {category.category_name}
@@ -583,6 +661,7 @@ function SignupForm() {
             <p className="text-2xl font-extrabold text-blue-800">
               ₹{(category.fee_paise / 100).toFixed(0)}
             </p>
+<<<<<<< HEAD
 
           </div>
         </div>
@@ -1077,6 +1156,227 @@ function SignupForm() {
 
         )}
 
+=======
+          </div>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-3xl border bg-white p-7 shadow-sm md:p-10"
+        >
+
+          <h2 className="text-2xl font-extrabold text-gray-900">
+            Personal Information
+          </h2>
+
+          <p className="mt-2 text-sm text-gray-500">
+            Enter your details to create your participant account.
+          </p>
+
+          <div className="mt-8 grid gap-6 md:grid-cols-2">
+
+            <div className="md:col-span-2">
+              <label className="mb-2 block font-semibold">
+                Full Name *
+              </label>
+
+              <input
+                name="name"
+                value={form.name}
+                onChange={handleChange}
+                required
+                maxLength={150}
+                placeholder="Enter your full name"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block font-semibold">
+                Username *
+              </label>
+
+              <input
+                name="username"
+                value={form.username}
+                onChange={handleChange}
+                required
+                maxLength={100}
+                autoComplete="username"
+                placeholder="Choose a username"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block font-semibold">
+                Mobile Number *
+              </label>
+
+              <input
+                name="mobile"
+                type="tel"
+                value={form.mobile}
+                onChange={handleChange}
+                required
+                maxLength={10}
+                pattern="[6-9][0-9]{9}"
+                placeholder="10-digit mobile number"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="mb-2 block font-semibold">
+                Email Address *
+              </label>
+
+              <input
+                name="email"
+                type="email"
+                value={form.email}
+                onChange={handleChange}
+                required
+                maxLength={200}
+                autoComplete="email"
+                placeholder="Enter your email address"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block font-semibold">
+                Age *
+              </label>
+
+              <input
+                name="age"
+                type="number"
+                value={form.age}
+                onChange={handleChange}
+                required
+                min="18"
+                max="100"
+                placeholder="Enter your age"
+                className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block font-semibold">
+                Gender *
+              </label>
+
+              <input
+                name="gender"
+                value={form.gender}
+                readOnly
+                className="w-full rounded-xl border bg-gray-100 px-4 py-3 text-gray-600"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="mb-2 block font-semibold">
+                T-shirt Size *
+              </label>
+
+              <select
+                name="tshirtSize"
+                value={form.tshirtSize}
+                onChange={(e) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    tshirtSize: e.target.value,
+                  }))
+                }
+                required
+                className="w-full rounded-xl border bg-white px-4 py-3 outline-none focus:border-blue-600"
+              >
+                <option value="">Select T-shirt Size</option>
+                <option value="M">M</option>
+                <option value="L">L</option>
+                <option value="XL">XL</option>
+                <option value="XXL">XXL</option>
+              </select>
+            </div>
+
+          </div>
+
+          <div className="mt-10 border-t pt-8">
+
+            <h2 className="text-2xl font-extrabold text-gray-900">
+              Create Your Password
+            </h2>
+
+            <div className="mt-6 grid gap-6 md:grid-cols-2">
+
+              <div>
+                <label className="mb-2 block font-semibold">
+                  Password *
+                </label>
+
+                <input
+                  name="password"
+                  type="password"
+                  value={form.password}
+                  onChange={handleChange}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="Minimum 8 characters"
+                  className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block font-semibold">
+                  Confirm Password *
+                </label>
+
+                <input
+                  name="confirmPassword"
+                  type="password"
+                  value={form.confirmPassword}
+                  onChange={handleChange}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="Re-enter your password"
+                  className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
+                />
+              </div>
+
+            </div>
+          </div>
+
+          <div className="mt-8 rounded-xl bg-orange-50 p-5">
+            <p className="font-bold text-gray-900">
+              Registration Fee: ₹{(category.fee_paise / 100).toFixed(0)}
+            </p>
+
+            <p className="mt-1 text-sm text-gray-600">
+              Payment will be collected in the next step.
+              Your registration will be confirmed only after
+              successful payment verification.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            className="mt-8 w-full rounded-xl bg-orange-500 px-6 py-4 text-lg font-extrabold text-white hover:bg-orange-600"
+          >
+            Create Account & Continue
+          </button>
+
+          <p className="mt-5 text-center text-sm text-gray-500">
+            Already registered?{" "}
+            <a href="/login" className="font-bold text-blue-700">
+              Login here
+            </a>
+          </p>
+
+        </form>
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
       </div>
     </main>
   );

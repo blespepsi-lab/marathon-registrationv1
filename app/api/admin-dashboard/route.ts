@@ -1,6 +1,7 @@
 
 import { connection } from "next/server";
 import { sql } from "@/lib/db";
+<<<<<<< HEAD
 import { verifyMainAdminSession } from "@/lib/admin-auth";
 
 export async function GET() {
@@ -16,6 +17,11 @@ if (!authenticated) {
     { status: 401 }
   );
 }
+=======
+
+export async function GET() {
+  try {
+>>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
     await connection();
 
     const [
