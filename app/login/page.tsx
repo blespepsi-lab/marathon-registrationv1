@@ -39,7 +39,9 @@ type RazorpayOptions = {
   theme: {
     color: string;
   };
-  handler: (response: PaymentResponse) => void | Promise<void>;
+  handler: (
+    response: PaymentResponse
+  ) => void | Promise<void>;
   modal: {
     ondismiss: () => void;
   };
@@ -57,6 +59,8 @@ type RazorpayInstance = {
   ) => void;
 };
 
+// Keep this as the ONLY global Razorpay declaration
+// in the project.
 declare global {
   interface Window {
     Razorpay?: new (
@@ -102,9 +106,11 @@ export default function LoginPage() {
     }
   }
 
-  // Load Razorpay checkout.
+  // Load Razorpay Checkout.
   async function loadRazorpayScript(): Promise<boolean> {
-    if (window.Razorpay) return true;
+    if (window.Razorpay) {
+      return true;
+    }
 
     return new Promise((resolve) => {
       const script = document.createElement("script");
@@ -112,10 +118,13 @@ export default function LoginPage() {
       script.src =
         "https://checkout.razorpay.com/v1/checkout.js";
 
-      script.onload = () =>
+      script.onload = () => {
         resolve(Boolean(window.Razorpay));
+      };
 
-      script.onerror = () => resolve(false);
+      script.onerror = () => {
+        resolve(false);
+      };
 
       document.body.appendChild(script);
     });
@@ -130,6 +139,8 @@ export default function LoginPage() {
     setError("");
     setMessage("");
     setParticipant(null);
+    setPaymentResponse(null);
+    setPaymentSubmitted(false);
 
     setLoading(true);
 
@@ -248,7 +259,14 @@ export default function LoginPage() {
 
   // CONTINUE PAYMENT AFTER LOGIN.
   async function handleContinuePayment() {
-    if (!participant || paying || paymentSubmitted) return;
+    if (
+      !participant ||
+      paying ||
+      paymentSubmitted ||
+      checkoutOpen
+    ) {
+      return;
+    }
 
     setError("");
     setMessage("");
@@ -256,11 +274,16 @@ export default function LoginPage() {
     setPaying(true);
 
     try {
+      // Load Razorpay script.
       const loaded = await loadRazorpayScript();
 
-      if (!loaded || !window.Razorpay) {
+      // Capture the constructor after loading.
+      // This avoids the optional-property TypeScript error.
+      const Razorpay = window.Razorpay;
+
+      if (!loaded || !Razorpay) {
         throw new Error(
-          "Unable to load Razorpay Checkout."
+          "Unable to load Razorpay Checkout. Please refresh and try again."
         );
       }
 
@@ -288,8 +311,6 @@ export default function LoginPage() {
         );
       }
 
-      setCheckoutOpen(true);
-
       const options: RazorpayOptions = {
         key: orderData.keyId,
         amount: orderData.amount,
@@ -302,7 +323,9 @@ export default function LoginPage() {
 
         prefill: {
           name: participant.name,
-          email: identifier.includes("@") ? identifier : "",
+          email: identifier.includes("@")
+            ? identifier
+            : "",
           contact: "",
         },
 
@@ -317,7 +340,7 @@ export default function LoginPage() {
           setPaymentResponse(paymentDetails);
           setPaymentSubmitted(true);
 
-          // Verify the payment; do not create another order.
+          // Verify payment without creating another order.
           await verifyPayment(paymentDetails);
         },
 
@@ -332,23 +355,32 @@ export default function LoginPage() {
         },
       };
 
-      const razorpay = new window.Razorpay(options);
+      setCheckoutOpen(true);
+
+      // Use the captured constructor.
+      const razorpay = new Razorpay(options);
 
       razorpay.on(
         "payment.failed",
         function (failure) {
           setCheckoutOpen(false);
+          setPaymentResponse(null);
+          setPaymentSubmitted(false);
 
           setError(
             failure.error?.description ||
             "Payment failed. You can try again."
           );
+
+          setMessage("");
         }
       );
 
       razorpay.open();
 
     } catch (err) {
+      setCheckoutOpen(false);
+
       setError(
         err instanceof Error
           ? err.message
@@ -361,7 +393,7 @@ export default function LoginPage() {
 
   // RETRY VERIFICATION WITHOUT PAYING AGAIN.
   async function handleRetryVerification() {
-    if (!paymentResponse) return;
+    if (!paymentResponse || verifying) return;
 
     await verifyPayment(paymentResponse);
   }
@@ -374,6 +406,7 @@ export default function LoginPage() {
     setMessage("");
     setPaymentResponse(null);
     setPaymentSubmitted(false);
+    setCheckoutOpen(false);
   }
 
   const isPaid =
@@ -387,8 +420,10 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen bg-gray-50">
 
+      {/* HEADER */}
       <header className="bg-blue-950 px-6 py-8 text-white">
         <div className="mx-auto max-w-5xl">
+
           <a href="/" className="text-sm text-blue-200">
             ← Home
           </a>
@@ -404,6 +439,7 @@ export default function LoginPage() {
           <p className="text-blue-200">
             Marathon 2027
           </p>
+
         </div>
       </header>
 
@@ -411,7 +447,7 @@ export default function LoginPage() {
 
         {!participant ? (
 
-          // LOGIN FORM
+          /* LOGIN FORM */
           <div className="mx-auto max-w-md rounded-3xl border bg-white p-8 shadow-sm">
 
             <div className="text-center">
@@ -497,7 +533,7 @@ export default function LoginPage() {
 
         ) : (
 
-          // PARTICIPANT DASHBOARD
+          /* PARTICIPANT DASHBOARD */
           <div className="mx-auto max-w-xl rounded-3xl border bg-white p-7 shadow-sm md:p-9">
 
             <div className="text-center">
@@ -556,9 +592,13 @@ export default function LoginPage() {
                 <p className="text-sm text-gray-500">
                   Payment Status
                 </p>
-                <p className={`font-bold ${
-                  isPaid ? "text-green-700" : "text-orange-700"
-                }`}>
+                <p
+                  className={`font-bold ${
+                    isPaid
+                      ? "text-green-700"
+                      : "text-orange-700"
+                  }`}
+                >
                   {participant.paymentStatus}
                 </p>
               </div>
@@ -624,7 +664,11 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={handleContinuePayment}
-                  disabled={paying || checkoutOpen || paymentSubmitted}
+                  disabled={
+                    paying ||
+                    checkoutOpen ||
+                    paymentSubmitted
+                  }
                   className="mt-5 w-full rounded-xl bg-orange-500 px-6 py-4 text-lg font-extrabold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {paying || checkoutOpen

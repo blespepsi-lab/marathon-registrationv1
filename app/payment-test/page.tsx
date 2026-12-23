@@ -3,16 +3,60 @@
 
 import { useState } from "react";
 
-declare global {
-  interface Window {
-    Razorpay: new (options: Record<string, unknown>) => {
-      open: () => void;
-      on: (
-        event: string,
-        callback: (response: Record<string, string>) => void
-      ) => void;
-    };
-  }
+type PaymentResponse = {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+};
+
+type RazorpayOptions = {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill: {
+    name: string;
+    email: string;
+    contact: string;
+  };
+  handler: (
+    response: PaymentResponse
+  ) => void | Promise<void>;
+  modal: {
+    ondismiss: () => void;
+  };
+  theme: {
+    color: string;
+  };
+};
+
+type RazorpayInstance = {
+  open: () => void;
+  on: (
+    event: string,
+    callback: (response: {
+      error?: {
+        description?: string;
+      };
+    }) => void
+  ) => void;
+};
+
+type RazorpayConstructor = new (
+  options: RazorpayOptions
+) => RazorpayInstance;
+
+type RazorpayBrowserWindow = {
+  Razorpay?: RazorpayConstructor;
+};
+
+function getRazorpayConstructor():
+  RazorpayConstructor | undefined {
+  return (
+    window as unknown as RazorpayBrowserWindow
+  ).Razorpay;
 }
 
 export default function PaymentTestPage() {
@@ -20,34 +64,57 @@ export default function PaymentTestPage() {
   const [message, setMessage] = useState("");
   const [paymentId, setPaymentId] = useState("");
 
+  // Load Razorpay Checkout.
   async function loadRazorpayScript(): Promise<boolean> {
-    if (window.Razorpay) return true;
+    if (getRazorpayConstructor()) {
+      return true;
+    }
 
     return new Promise((resolve) => {
       const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
+
+      script.src =
+        "https://checkout.razorpay.com/v1/checkout.js";
+
+      script.onload = () => {
+        resolve(Boolean(getRazorpayConstructor()));
+      };
+
+      script.onerror = () => {
+        resolve(false);
+      };
+
       document.body.appendChild(script);
     });
   }
 
   async function handlePayment() {
+    if (loading) return;
+
     try {
       setLoading(true);
       setMessage("");
       setPaymentId("");
 
+      // Load Razorpay Checkout.
       const loaded = await loadRazorpayScript();
+      const Razorpay = getRazorpayConstructor();
 
-      if (!loaded) {
-        throw new Error("Unable to load Razorpay Checkout.");
+      if (!loaded || !Razorpay) {
+        throw new Error(
+          "Unable to load Razorpay Checkout. Please refresh and try again."
+        );
       }
 
-      // Create Razorpay order
+      // Create Razorpay order.
       const orderResponse = await fetch(
         "/api/payment/create-order",
-        { method: "POST" }
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        }
       );
 
       const orderData = await orderResponse.json();
@@ -58,29 +125,45 @@ export default function PaymentTestPage() {
         );
       }
 
-      const options = {
+      // Configure Razorpay Checkout.
+      const options: RazorpayOptions = {
         key: orderData.keyId,
         amount: orderData.amount,
         currency: orderData.currency,
+
         name: "YMCA & CSI St. Peter's Church",
         description: "Marathon 2027 - Test Payment",
+
         order_id: orderData.orderId,
 
+        prefill: {
+          name: "",
+          email: "",
+          contact: "",
+        },
+
+        theme: {
+          color: "#14532d",
+        },
+
         handler: async function (
-          paymentResponse: Record<string, string>
+          paymentResponse: PaymentResponse
         ) {
           try {
-            setMessage("Payment received. Verifying with Razorpay...");
+            setLoading(true);
+            setMessage(
+              "Payment received. Verifying with Razorpay..."
+            );
 
-            // Send payment details to server
+            // Verify payment on the server.
             const verifyResponse = await fetch(
               "/api/payment/verify",
               {
                 method: "POST",
                 headers: {
-                  "Content-Type": "application/json"
+                  "Content-Type": "application/json",
                 },
-                body: JSON.stringify(paymentResponse)
+                body: JSON.stringify(paymentResponse),
               }
             );
 
@@ -88,46 +171,55 @@ export default function PaymentTestPage() {
 
             if (!verifyResponse.ok || !verifyData.success) {
               throw new Error(
-                verifyData.message || "Payment verification failed."
+                verifyData.message ||
+                "Payment verification failed."
               );
             }
 
-            setPaymentId(verifyData.paymentId);
-            setMessage(
-              "SUCCESS! Payment verified successfully. Amount: ₹50."
+            setPaymentId(
+              verifyData.paymentId ||
+              paymentResponse.razorpay_payment_id
             );
 
+            setMessage(
+              "SUCCESS! Payment verified successfully."
+            );
           } catch (error) {
             setMessage(
               error instanceof Error
                 ? error.message
                 : "Payment verification failed."
             );
+          } finally {
+            setLoading(false);
           }
         },
 
         modal: {
           ondismiss: function () {
             setMessage("Payment window was closed.");
-          }
+          },
         },
-
-        theme: {
-          color: "#14532d"
-        }
       };
 
-      const razorpay = new window.Razorpay(options);
+      const razorpay = new Razorpay(options);
 
-      razorpay.on("payment.failed", function (failureResponse) {
-        setMessage(
-          "Payment failed: " +
-          (failureResponse.description || "Please try again.")
-        );
-      });
+      // Handle payment failure.
+      razorpay.on(
+        "payment.failed",
+        function (failureResponse) {
+          setMessage(
+            "Payment failed: " +
+            (
+              failureResponse.error?.description ||
+              "Please try again."
+            )
+          );
+        }
+      );
 
+      setMessage("Opening Razorpay Checkout...");
       razorpay.open();
-
     } catch (error) {
       setMessage(
         error instanceof Error
@@ -152,7 +244,9 @@ export default function PaymentTestPage() {
         </p>
 
         <div className="border rounded-xl p-6 mt-6">
-          <p className="text-gray-500">Test Registration Fee</p>
+          <p className="text-gray-500">
+            Test Registration Fee
+          </p>
 
           <h2 className="text-4xl font-bold text-green-800 mt-2">
             ₹50.00
@@ -164,15 +258,21 @@ export default function PaymentTestPage() {
         </div>
 
         <button
+          type="button"
           onClick={handlePayment}
           disabled={loading}
           className="w-full mt-6 bg-green-800 hover:bg-green-900 text-white font-semibold py-3 rounded-lg disabled:opacity-50"
         >
-          {loading ? "Please wait..." : "Pay ₹50 - Test Payment"}
+          {loading
+            ? "Please wait..."
+            : "Pay ₹50 - Test Payment"}
         </button>
 
         {message && (
-          <div className="mt-5 p-3 rounded-lg bg-gray-100 text-sm text-gray-800 break-words">
+          <div
+            role="status"
+            className="mt-5 p-3 rounded-lg bg-gray-100 text-sm text-gray-800 break-words"
+          >
             {message}
           </div>
         )}
@@ -182,7 +282,10 @@ export default function PaymentTestPage() {
             <p className="font-semibold text-green-800">
               Verified Payment ID
             </p>
-            <p className="break-all">{paymentId}</p>
+
+            <p className="break-all">
+              {paymentId}
+            </p>
           </div>
         )}
 
