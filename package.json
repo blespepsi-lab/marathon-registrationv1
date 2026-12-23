@@ -12,14 +12,10 @@
     "@neondatabase/serverless": "^1.2.2",
     "bcryptjs": "^3.0.3",
     "jose": "^6.3.1",
-<<<<<<< HEAD
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "next": "16.5.3",
     "razorpay": "^2.9.9",
-=======
-    "next": "16.5.3",
->>>>>>> 78dd3eb6e7bf37534ef4e1f5bf7e93d4b0c83952
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "xlsx": "^0.18.5"
