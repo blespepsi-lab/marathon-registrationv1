@@ -515,7 +515,7 @@ export default function SchoolUploadPage() {
                   <li>Boys category accepts Male students only.</li>
                   <li>Girls category accepts Female students only.</li>
                   <li>Age must be between 5 and 19.</li>
-                  <li>T-shirt sizes: M, L, XL and XXL.</li>
+                  <li>T-shirt sizes: 36/38/40/42/44.</li>
                   <li>One mobile number is used for student and guardian contact.</li>
                   <li>Maximum 500 students per upload.</li>
                 </ul>
