@@ -3,6 +3,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Script from "next/script";
 
 type RaceCategory = {
   category_id: number;
@@ -16,91 +17,57 @@ type CreatedParticipant = {
   registrationId: string;
 };
 
-type PaymentResponse = {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
-};
-
-type VerifiedRegistration = {
-  participantName: string;
+type StoredSignupDetails = {
+  participantId: string;
   registrationId: string;
-  categoryName: string;
-  distanceKm: number;
-  chestNumber: string;
-  paymentId: string;
-  paymentStatus: string;
-};
-
-type RazorpayOptions = {
-  key: string;
-  amount: number;
-  currency: string;
   name: string;
-  description: string;
-  order_id: string;
-  prefill: {
-    name: string;
-    email: string;
-    contact: string;
-  };
-  theme: {
-    color: string;
-  };
-  handler: (
-    response: PaymentResponse
-  ) => void | Promise<void>;
-  modal: {
-    ondismiss: () => void;
-  };
+  email: string;
+  mobile: string;
 };
 
-type RazorpayFailureResponse = {
-  error?: {
-    description?: string;
-  };
-};
+function getStoredSignupDetails(): StoredSignupDetails | null {
+  if (typeof window === "undefined") return null;
 
-type RazorpayInstance = {
-  open: () => void;
-  on: (
-    event: string,
-    callback: (response: RazorpayFailureResponse) => void
-  ) => void;
-};
+  try {
+    const stored = window.sessionStorage.getItem(
+      "marathon-pending-signup"
+    );
 
-type RazorpayConstructor = new (
-  options: RazorpayOptions
-) => RazorpayInstance;
+    if (!stored) return null;
 
-type RazorpayBrowserWindow = {
-  Razorpay?: RazorpayConstructor;
-};
+    const details = JSON.parse(stored) as StoredSignupDetails;
 
-function getRazorpayConstructor():
-  RazorpayConstructor | undefined {
-  return (
-    window as unknown as RazorpayBrowserWindow
-  ).Razorpay;
+    if (
+      details.participantId &&
+      details.registrationId &&
+      details.name &&
+      details.email &&
+      details.mobile
+    ) {
+      return details;
+    }
+  } catch {
+    window.sessionStorage.removeItem("marathon-pending-signup");
+  }
+
+  return null;
 }
-
-const whatsappGroupLink =
-  process.env.NEXT_PUBLIC_WHATSAPP_GROUP_LINK || "";
 
 function SignupForm() {
   const searchParams = useSearchParams();
   const categoryId = searchParams.get("category");
+  const storedSignup = getStoredSignupDetails();
 
   const [category, setCategory] =
     useState<RaceCategory | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [paying, setPaying] = useState(false);
-  const [verifying, setVerifying] = useState(false);
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  const [chestNumber, setChestNumber] = useState("");
 
   // Show application errors in a popup instead of inline error text.
   useEffect(() => {
@@ -110,25 +77,20 @@ function SignupForm() {
   }, [error]);
 
   const [createdParticipant, setCreatedParticipant] =
-    useState<CreatedParticipant | null>(null);
-
-  const [paymentResponse, setPaymentResponse] =
-    useState<PaymentResponse | null>(null);
-
-  const [paymentSubmitted, setPaymentSubmitted] =
-    useState(false);
-
-  const [paymentVerified, setPaymentVerified] =
-    useState(false);
-
-  const [verifiedRegistration, setVerifiedRegistration] =
-    useState<VerifiedRegistration | null>(null);
+    useState<CreatedParticipant | null>(
+      storedSignup
+        ? {
+            participantId: storedSignup.participantId,
+            registrationId: storedSignup.registrationId,
+          }
+        : null
+    );
 
   const [form, setForm] = useState({
-    name: "",
+    name: storedSignup?.name || "",
     username: "",
-    email: "",
-    mobile: "",
+    email: storedSignup?.email || "",
+    mobile: storedSignup?.mobile || "",
     age: "",
     gender: "",
     tshirtSize: "",
@@ -186,6 +148,45 @@ function SignupForm() {
     }
   }, [categoryId]);
 
+  // Payment Buttons do not provide a reliable client callback. Poll the
+  // server so the page updates automatically after the signed webhook runs.
+  useEffect(() => {
+    if (!createdParticipant) return;
+    const participant = createdParticipant;
+
+    let active = true;
+
+    async function checkPaymentStatus() {
+      try {
+        const response = await fetch(
+          `/api/payment/status?participantId=${encodeURIComponent(
+            participant.participantId
+          )}&registrationId=${encodeURIComponent(
+            participant.registrationId
+          )}`,
+          { cache: "no-store" }
+        );
+        const data = await response.json();
+
+        if (active && response.ok && data.paymentStatus === "PAID") {
+          setPaymentConfirmed(true);
+          setChestNumber(String(data.chestNumber || ""));
+          window.sessionStorage.removeItem("marathon-pending-signup");
+        }
+      } catch {
+        // A temporary polling failure should not interrupt the payment flow.
+      }
+    }
+
+    checkPaymentStatus();
+    const interval = window.setInterval(checkPaymentStatus, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [createdParticipant]);
+
   function handleChange(
     event: React.ChangeEvent<
       HTMLInputElement | HTMLSelectElement
@@ -197,28 +198,6 @@ function SignupForm() {
       ...previous,
       [name]: value,
     }));
-  }
-
-  // Load Razorpay Checkout.
-  async function loadRazorpayScript(): Promise<boolean> {
-    if (getRazorpayConstructor()) {
-      return true;
-    }
-
-    return new Promise((resolve) => {
-      const script = document.createElement("script");
-
-      script.src =
-        "https://checkout.razorpay.com/v1/checkout.js";
-
-      script.onload = () => {
-        resolve(Boolean(getRazorpayConstructor()));
-      };
-
-      script.onerror = () => resolve(false);
-
-      document.body.appendChild(script);
-    });
   }
 
   // STEP 1: Create participant account.
@@ -304,6 +283,17 @@ function SignupForm() {
         registrationId: data.registrationId,
       });
 
+      window.sessionStorage.setItem(
+        "marathon-pending-signup",
+        JSON.stringify({
+          participantId: String(data.participantId),
+          registrationId: data.registrationId,
+          name: form.name.trim(),
+          email: form.email.trim(),
+          mobile: form.mobile.trim(),
+        } satisfies StoredSignupDetails)
+      );
+
       setMessage(
         "Your account has been created successfully! Please complete your registration payment."
       );
@@ -321,188 +311,6 @@ function SignupForm() {
       );
     } finally {
       setSubmitting(false);
-    }
-  }
-
-  // STEP 3: Verify payment.
-  async function verifyPayment(
-    paymentDetails: PaymentResponse
-  ) {
-    if (verifying || paymentVerified) return;
-
-    setVerifying(true);
-    setPaymentSubmitted(true);
-    setError("");
-    setMessage("Verifying your payment with Razorpay...");
-
-    try {
-      const response = await fetch("/api/payment/verify", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(paymentDetails),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.message ||
-          "Payment verification is pending. Please retry verification."
-        );
-      }
-
-      if (!data.chestNumber) {
-        throw new Error(
-          "Payment is successful, but chest-number allocation is pending. Do not pay again. Please retry verification."
-        );
-      }
-
-      setVerifiedRegistration({
-        participantName: data.participantName,
-        registrationId: data.registrationId,
-        categoryName: data.categoryName,
-        distanceKm: Number(data.distanceKm),
-        chestNumber: data.chestNumber,
-        paymentId: data.paymentId,
-        paymentStatus: data.paymentStatus,
-      });
-
-      setPaymentVerified(true);
-
-      setMessage(
-        "Payment successfully verified. Your registration is confirmed!"
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to verify payment."
-      );
-
-      setMessage(
-        "Do not make another payment. Use Retry Payment Verification below."
-      );
-    } finally {
-      setVerifying(false);
-    }
-  }
-
-  // STEP 2: Create order and open Razorpay.
-  async function handlePayment() {
-    if (!createdParticipant || !category) {
-      setError("Please complete signup first.");
-      return;
-    }
-
-    if (paymentSubmitted || paymentVerified || paying) {
-      return;
-    }
-
-    setError("");
-    setMessage("");
-    setPaying(true);
-
-    try {
-      const loaded = await loadRazorpayScript();
-      const Razorpay = getRazorpayConstructor();
-
-      if (!loaded || !Razorpay) {
-        throw new Error(
-          "Unable to load Razorpay Checkout. Please refresh and try again."
-        );
-      }
-
-      const orderResponse = await fetch(
-        "/api/payment/create-order",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            participantId: createdParticipant.participantId,
-          }),
-        }
-      );
-
-      const orderData = await orderResponse.json();
-
-      if (!orderResponse.ok || !orderData.success) {
-        throw new Error(
-          orderData.message || "Unable to create payment order."
-        );
-      }
-
-      const options: RazorpayOptions = {
-        key: orderData.keyId,
-        amount: orderData.amount,
-        currency: orderData.currency,
-
-        name: "YMCA & CSI St. Peter's Church",
-        description: "Marathon 2027 Registration Fee",
-        order_id: orderData.orderId,
-
-        prefill: {
-          name: form.name,
-          email: form.email,
-          contact: form.mobile,
-        },
-
-        theme: {
-          color: "#14532d",
-        },
-
-        handler: async function (
-          paymentDetails: PaymentResponse
-        ) {
-          setPaymentResponse(paymentDetails);
-          setPaymentSubmitted(true);
-
-          await verifyPayment(paymentDetails);
-        },
-
-        modal: {
-          ondismiss: function () {
-            if (!paymentSubmitted) {
-              setMessage(
-                "Payment window closed. You can try again."
-              );
-            }
-          },
-        },
-      };
-
-      const razorpay = new Razorpay(options);
-
-      razorpay.on(
-        "payment.failed",
-        function (failureResponse) {
-          setPaymentSubmitted(false);
-          setPaymentResponse(null);
-
-          setError(
-            failureResponse.error?.description ||
-            "Payment failed. Please try again."
-          );
-
-          setMessage("");
-        }
-      );
-
-      setMessage("Opening Razorpay Checkout...");
-      razorpay.open();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to start payment."
-      );
-
-      setMessage("");
-    } finally {
-      setPaying(false);
     }
   }
 
@@ -579,96 +387,7 @@ function SignupForm() {
           </div>
         </div>
 
-        {verifiedRegistration ? (
-          <div className="rounded-3xl border border-green-200 bg-white p-7 text-center shadow-sm md:p-10">
-            <div className="text-6xl text-green-600">✓</div>
-
-            <h2 className="mt-4 text-3xl font-extrabold text-green-700">
-              Registration Successful!
-            </h2>
-
-            <p className="mt-3 text-gray-600">
-              Congratulations, {verifiedRegistration.participantName}!
-              Your payment has been verified.
-            </p>
-
-            <div className="mt-8 space-y-4 rounded-2xl bg-green-50 p-6 text-left">
-              <div>
-                <p className="text-sm text-gray-500">Registration ID</p>
-                <p className="font-bold text-gray-900">
-                  {verifiedRegistration.registrationId}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-500">Race Category</p>
-                <p className="font-bold text-gray-900">
-                  {verifiedRegistration.categoryName} - {verifiedRegistration.distanceKm} KM
-                </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-500">Payment Status</p>
-                <p className="font-bold text-green-700">
-                  {verifiedRegistration.paymentStatus}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-500">Payment ID</p>
-                <p className="break-all text-sm font-medium">
-                  {verifiedRegistration.paymentId}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-green-300 bg-white p-5 text-center">
-                <p className="text-sm font-semibold uppercase text-gray-500">
-                  Your Chest Number
-                </p>
-
-                <p className="mt-2 text-4xl font-extrabold text-green-800">
-                  {verifiedRegistration.chestNumber}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-7 rounded-xl border border-orange-200 bg-orange-50 p-5 text-left">
-              <p className="font-extrabold text-orange-900">
-                IMPORTANT INSTRUCTION
-              </p>
-              <p className="mt-2 font-semibold text-orange-800">
-                BRING YOUR AADHAAR CARD ON THE DAY OF THE MARATHON.
-              </p>
-            </div>
-
-            {whatsappGroupLink ? (
-              <a
-                href={whatsappGroupLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-7 inline-block w-full rounded-xl bg-green-600 px-8 py-4 font-extrabold text-white hover:bg-green-700"
-              >
-                Join Marathon WhatsApp Group
-              </a>
-            ) : (
-              <div className="mt-7 rounded-xl bg-orange-50 p-4 text-sm text-orange-800">
-                WhatsApp group invitation will be provided by the organisers.
-              </div>
-            )}
-
-            <p className="mt-5 text-sm text-gray-600">
-              Please save your Registration ID and Chest Number
-              for future reference.
-            </p>
-
-            <a
-              href="/login"
-              className="mt-6 inline-block font-bold text-blue-700 hover:underline"
-            >
-              Already registered? Login here
-            </a>
-          </div>
-        ) : createdParticipant ? (
+        {createdParticipant ? (
           <div className="rounded-3xl border border-blue-200 bg-white p-7 text-center shadow-sm md:p-10">
             <div className="text-5xl text-green-600">✓</div>
 
@@ -691,58 +410,70 @@ function SignupForm() {
               </p>
             </div>
 
-            <div className="mt-7 rounded-xl bg-orange-50 p-5 text-left">
-              <p className="text-lg font-extrabold text-gray-900">
-                Registration Fee: ₹
-                {(category.fee_paise / 100).toFixed(0)}
-              </p>
+            {paymentConfirmed ? (
+              <div className="mt-7 rounded-xl border border-green-200 bg-green-50 p-6 text-left">
+                <p className="text-xl font-extrabold text-green-800">
+                  Payment confirmed successfully
+                </p>
+                <p className="mt-2 text-gray-700">
+                  Your registration is confirmed automatically.
+                </p>
+                <p className="mt-4 text-sm text-gray-500">
+                  Chest Number
+                </p>
+                <p className="text-4xl font-extrabold text-green-800">
+                  {chestNumber}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="mt-7 rounded-xl bg-orange-50 p-5 text-left">
+                  <p className="text-lg font-extrabold text-orange-900">
+                    IMPORTANT PAYMENT INSTRUCTIONS
+                  </p>
+                  <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-orange-900">
+                    <li>
+                      Enter the same email address and mobile number in
+                      Razorpay that you used during signup.
+                    </li>
+                    <li>
+                      Pay exactly the registration fee shown below: ₹
+                      {(category.fee_paise / 100).toFixed(0)}.
+                    </li>
+                    <li>
+                      Different contact details or payment amounts cannot be
+                      matched automatically.
+                    </li>
+                  </ul>
+                </div>
 
-              <p className="mt-2 text-sm text-gray-600">
-                Complete your payment through Razorpay.
-                Your registration and chest number will be
-                confirmed after successful payment verification.
-              </p>
-            </div>
+                {message && (
+                  <p className="mt-4 text-sm text-gray-600">{message}</p>
+                )}
 
-            {message && (
-              <p className="mt-4 text-sm text-gray-600">{message}</p>
-            )}
+                <div className="mt-7 rounded-xl border border-green-200 bg-green-50 p-5 text-left">
+                  <p className="font-bold text-green-900">
+                    Pay securely with Razorpay
+                  </p>
+                  <p className="mt-2 text-sm text-green-800">
+                    Payment confirmation is handled automatically by Razorpay
+                    webhook verification.
+                  </p>
 
-            <button
-              type="button"
-              onClick={handlePayment}
-              disabled={paying || paymentSubmitted || paymentVerified}
-              className="mt-7 w-full rounded-xl bg-orange-500 px-6 py-4 text-lg font-extrabold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:bg-gray-400 disabled:opacity-70"
-            >
-              {paymentVerified
-                ? "Payment Already Verified"
-                : paymentSubmitted
-                  ? "Payment Submitted - Verification Pending"
-                  : paying
-                    ? "Preparing Payment..."
-                    : `Pay ₹${(category.fee_paise / 100).toFixed(0)} Now`}
-            </button>
+                  <form className="mt-4 flex justify-center">
+                    <Script
+                      src="https://checkout.razorpay.com/v1/payment-button.js"
+                      data-payment_button_id="pl_UGk10Ejk8SVNCf"
+                      async
+                    />
+                  </form>
+                </div>
 
-            {paymentResponse &&
-              paymentSubmitted &&
-              !paymentVerified && (
-                <button
-                  type="button"
-                  onClick={() => verifyPayment(paymentResponse)}
-                  disabled={verifying}
-                  className="mt-4 w-full rounded-xl border-2 border-blue-700 px-6 py-3 font-bold text-blue-800 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {verifying
-                    ? "Verifying Payment..."
-                    : "Retry Payment Verification"}
-                </button>
-              )}
-
-            {paymentSubmitted && !paymentVerified && (
-              <p className="mt-4 text-sm font-medium text-orange-700">
-                Do not make another payment. Your payment verification
-                can be retried above.
-              </p>
+                <p className="mt-4 text-sm font-medium text-orange-700">
+                  Do not pay more than once. This page checks the payment
+                  status automatically.
+                </p>
+              </>
             )}
 
             <p className="mt-6 text-center text-sm text-gray-500">
