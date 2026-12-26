@@ -499,7 +499,7 @@ export default function SchoolUploadPage() {
                           "15",
                           "Male",
                           "9876543210",
-                          "M"
+                          "36"
                         ].map((item, index) => (
                           <td key={index} className="border p-2">
                             {item}
