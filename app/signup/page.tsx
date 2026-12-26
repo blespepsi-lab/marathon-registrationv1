@@ -102,6 +102,13 @@ function SignupForm() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  // Show application errors in a popup instead of inline error text.
+  useEffect(() => {
+    if (error) {
+      window.alert(error);
+    }
+  }, [error]);
+
   const [createdParticipant, setCreatedParticipant] =
     useState<CreatedParticipant | null>(null);
 
@@ -233,8 +240,8 @@ function SignupForm() {
       return;
     }
 
-    if (form.password.length < 8) {
-      setError("Password must contain at least 8 characters.");
+    if (form.password.length < 4) {
+      setError("Password must contain at least 4 characters.");
       return;
     }
 
@@ -510,7 +517,9 @@ function SignupForm() {
   if (error && !category) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6">
-        <p className="text-center text-red-600">{error}</p>
+        <p className="text-center text-gray-700">
+          Registration details could not be loaded.
+        </p>
 
         <a
           href="/register"
@@ -695,15 +704,6 @@ function SignupForm() {
               </p>
             </div>
 
-            {error && (
-              <div
-                role="alert"
-                className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
-              >
-                {error}
-              </div>
-            )}
-
             {message && (
               <p className="mt-4 text-sm text-gray-600">{message}</p>
             )}
@@ -764,15 +764,6 @@ function SignupForm() {
             <p className="mt-2 text-sm text-gray-500">
               Enter your details to create your participant account.
             </p>
-
-            {error && (
-              <div
-                role="alert"
-                className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700"
-              >
-                {error}
-              </div>
-            )}
 
             <div className="mt-8 grid gap-6 md:grid-cols-2">
               <div className="md:col-span-2">
@@ -914,9 +905,9 @@ function SignupForm() {
                     value={form.password}
                     onChange={handleChange}
                     required
-                    minLength={8}
+                    minLength={4}
                     autoComplete="new-password"
-                    placeholder="Minimum 8 characters"
+                    placeholder="Minimum 4 characters"
                     className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
                   />
                 </div>
@@ -932,7 +923,7 @@ function SignupForm() {
                     value={form.confirmPassword}
                     onChange={handleChange}
                     required
-                    minLength={8}
+                    minLength={4}
                     autoComplete="new-password"
                     placeholder="Re-enter your password"
                     className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-600"
