@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Participant = {
   participantId: string;
@@ -11,63 +11,14 @@ type Participant = {
   categoryName: string;
   distanceKm: number;
   feePaise: number;
+  email: string;
+  mobile: string;
   chestNumber: string | null;
   registrationStatus: string;
   paymentStatus: string;
   orderId: string | null;
   orderStatus: string | null;
 };
-
-type PaymentResponse = {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
-};
-
-type RazorpayOptions = {
-  key: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description: string;
-  order_id: string;
-  prefill: {
-    name: string;
-    email: string;
-    contact: string;
-  };
-  theme: {
-    color: string;
-  };
-  handler: (
-    response: PaymentResponse
-  ) => void | Promise<void>;
-  modal: {
-    ondismiss: () => void;
-  };
-};
-
-type RazorpayInstance = {
-  open: () => void;
-  on: (
-    event: string,
-    callback: (response: {
-      error?: {
-        description?: string;
-      };
-    }) => void
-  ) => void;
-};
-
-// Keep this as the ONLY global Razorpay declaration
-// in the project.
-declare global {
-  interface Window {
-    Razorpay?: new (
-      options: RazorpayOptions
-    ) => RazorpayInstance;
-  }
-}
 
 const whatsappGroupLink =
   process.env.NEXT_PUBLIC_WHATSAPP_GROUP_LINK || "";
@@ -80,18 +31,10 @@ export default function LoginPage() {
     useState<Participant | null>(null);
 
   const [loading, setLoading] = useState(false);
-  const [paying, setPaying] = useState(false);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [verifying, setVerifying] = useState(false);
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-
-  const [paymentResponse, setPaymentResponse] =
-    useState<PaymentResponse | null>(null);
-
-  const [paymentSubmitted, setPaymentSubmitted] =
-    useState(false);
+  const paymentButtonFormRef = useRef<HTMLFormElement | null>(null);
 
   // Safely read JSON responses.
   async function readResponse(response: Response) {
@@ -106,30 +49,6 @@ export default function LoginPage() {
     }
   }
 
-  // Load Razorpay Checkout.
-  async function loadRazorpayScript(): Promise<boolean> {
-    if (window.Razorpay) {
-      return true;
-    }
-
-    return new Promise((resolve) => {
-      const script = document.createElement("script");
-
-      script.src =
-        "https://checkout.razorpay.com/v1/checkout.js";
-
-      script.onload = () => {
-        resolve(Boolean(window.Razorpay));
-      };
-
-      script.onerror = () => {
-        resolve(false);
-      };
-
-      document.body.appendChild(script);
-    });
-  }
-
   // LOGIN.
   async function handleLogin(
     event: React.FormEvent<HTMLFormElement>
@@ -139,8 +58,6 @@ export default function LoginPage() {
     setError("");
     setMessage("");
     setParticipant(null);
-    setPaymentResponse(null);
-    setPaymentSubmitted(false);
 
     setLoading(true);
 
@@ -191,212 +108,77 @@ export default function LoginPage() {
     }
   }
 
-  // PAYMENT VERIFICATION.
-  async function verifyPayment(
-    details: PaymentResponse
-  ) {
-    if (verifying) return;
+  // Payment Button payments are confirmed by the signed Razorpay webhook.
+  // Poll the server so the logged-in dashboard updates after confirmation.
+  useEffect(() => {
+    if (!participant || participant.paymentStatus === "PAID") return;
 
-    setVerifying(true);
-    setError("");
-    setMessage("Verifying your payment...");
+    let active = true;
+    const participantId = participant.participantId;
+    const registrationId = participant.registrationId;
 
-    try {
-      const response = await fetch(
-        "/api/payment/verify",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(details),
-        }
-      );
-
-      const data = await readResponse(response);
-
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.message || "Payment verification is pending."
+    async function checkPaymentStatus() {
+      try {
+        const response = await fetch(
+          `/api/payment/status?participantId=${encodeURIComponent(
+            participantId
+          )}&registrationId=${encodeURIComponent(registrationId)}`,
+          { cache: "no-store" }
         );
-      }
+        const data = await readResponse(response);
 
-      if (!data.chestNumber) {
-        throw new Error(
-          "Payment received, but chest number allocation is pending. Do not pay again. Please retry verification."
-        );
-      }
-
-      setParticipant((previous) =>
-        previous
-          ? {
-              ...previous,
-              registrationId: data.registrationId,
-              chestNumber: data.chestNumber,
-              paymentStatus: "PAID",
-              registrationStatus: "CONFIRMED",
-            }
-          : null
-      );
-
-      setPaymentResponse(null);
-      setPaymentSubmitted(false);
-
-      setMessage(
-        "Payment successful! Your registration is confirmed."
-      );
-
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Payment verification failed."
-      );
-    } finally {
-      setVerifying(false);
-    }
-  }
-
-  // CONTINUE PAYMENT AFTER LOGIN.
-  async function handleContinuePayment() {
-    if (
-      !participant ||
-      paying ||
-      paymentSubmitted ||
-      checkoutOpen
-    ) {
-      return;
-    }
-
-    setError("");
-    setMessage("");
-
-    setPaying(true);
-
-    try {
-      // Load Razorpay script.
-      const loaded = await loadRazorpayScript();
-
-      // Capture the constructor after loading.
-      // This avoids the optional-property TypeScript error.
-      const Razorpay = window.Razorpay;
-
-      if (!loaded || !Razorpay) {
-        throw new Error(
-          "Unable to load Razorpay Checkout. Please refresh and try again."
-        );
-      }
-
-      // The API reuses the existing CREATED order,
-      // if one is already saved for this participant.
-      const orderResponse = await fetch(
-        "/api/payment/create-order",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            participantId: participant.participantId,
-          }),
-        }
-      );
-
-      const orderData = await readResponse(orderResponse);
-
-      if (!orderResponse.ok || !orderData.success) {
-        throw new Error(
-          orderData.message ||
-          "Unable to create payment order."
-        );
-      }
-
-      const options: RazorpayOptions = {
-        key: orderData.keyId,
-        amount: orderData.amount,
-        currency: orderData.currency,
-
-        name: "YMCA & CSI St. Peter's Church",
-        description: "Marathon 2027 Registration Fee",
-
-        order_id: orderData.orderId,
-
-        prefill: {
-          name: participant.name,
-          email: identifier.includes("@")
-            ? identifier
-            : "",
-          contact: "",
-        },
-
-        theme: {
-          color: "#14532d",
-        },
-
-        handler: async function (
-          paymentDetails: PaymentResponse
-        ) {
-          setCheckoutOpen(false);
-          setPaymentResponse(paymentDetails);
-          setPaymentSubmitted(true);
-
-          // Verify payment without creating another order.
-          await verifyPayment(paymentDetails);
-        },
-
-        modal: {
-          ondismiss: function () {
-            setCheckoutOpen(false);
-
-            setMessage(
-              "Payment window closed. Your registration is still pending. You can continue payment again when you log in."
-            );
-          },
-        },
-      };
-
-      setCheckoutOpen(true);
-
-      // Use the captured constructor.
-      const razorpay = new Razorpay(options);
-
-      razorpay.on(
-        "payment.failed",
-        function (failure) {
-          setCheckoutOpen(false);
-          setPaymentResponse(null);
-          setPaymentSubmitted(false);
-
-          setError(
-            failure.error?.description ||
-            "Payment failed. You can try again."
+        if (active && response.ok && data.paymentStatus === "PAID") {
+          setParticipant((previous) =>
+            previous
+              ? {
+                  ...previous,
+                  paymentStatus: "PAID",
+                  registrationStatus: "CONFIRMED",
+                  chestNumber: data.chestNumber || null,
+                }
+              : null
           );
-
-          setMessage("");
+          setMessage("Payment successful! Your registration is confirmed.");
         }
-      );
-
-      razorpay.open();
-
-    } catch (err) {
-      setCheckoutOpen(false);
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to start payment."
-      );
-    } finally {
-      setPaying(false);
+      } catch {
+        // A temporary polling failure should not interrupt the payment flow.
+      }
     }
-  }
 
-  // RETRY VERIFICATION WITHOUT PAYING AGAIN.
-  async function handleRetryVerification() {
-    if (!paymentResponse || verifying) return;
+    checkPaymentStatus();
+    const interval = window.setInterval(checkPaymentStatus, 5000);
 
-    await verifyPayment(paymentResponse);
-  }
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [participant]);
+
+  useEffect(() => {
+    if (!participant || participant.paymentStatus === "PAID") return;
+
+    const paymentForm = paymentButtonFormRef.current;
+    if (!paymentForm) return;
+
+    const existingScript = paymentForm.querySelector(
+      'script[data-payment_button_id="pl_UGk10Ejk8SVNCf"]'
+    );
+
+    if (existingScript) return;
+
+    const paymentScript = document.createElement("script");
+    paymentScript.src = "https://checkout.razorpay.com/v1/payment-button.js";
+    paymentScript.setAttribute(
+      "data-payment_button_id",
+      "pl_UGk10Ejk8SVNCf"
+    );
+    paymentScript.async = true;
+    paymentForm.appendChild(paymentScript);
+
+    return () => {
+      paymentScript.remove();
+    };
+  }, [participant]);
 
   function handleLogout() {
     setParticipant(null);
@@ -404,9 +186,6 @@ export default function LoginPage() {
     setPassword("");
     setError("");
     setMessage("");
-    setPaymentResponse(null);
-    setPaymentSubmitted(false);
-    setCheckoutOpen(false);
   }
 
   const isPaid =
@@ -648,41 +427,25 @@ export default function LoginPage() {
                   </p>
                 )}
 
-                {paymentResponse && (
-                  <button
-                    type="button"
-                    onClick={handleRetryVerification}
-                    disabled={verifying}
-                    className="mt-5 w-full rounded-xl border-2 border-blue-700 px-5 py-3 font-bold text-blue-800 disabled:opacity-50"
-                  >
-                    {verifying
-                      ? "Verifying..."
-                      : "Retry Payment Verification"}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleContinuePayment}
-                  disabled={
-                    paying ||
-                    checkoutOpen ||
-                    paymentSubmitted
-                  }
-                  className="mt-5 w-full rounded-xl bg-orange-500 px-6 py-4 text-lg font-extrabold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {paying || checkoutOpen
-                    ? "Opening Payment..."
-                    : paymentSubmitted
-                      ? "Payment Verification Pending"
-                      : `Continue Payment – ₹${feeRupees.toFixed(0)}`}
-                </button>
-
-                {paymentSubmitted && !participant.chestNumber && (
-                  <p className="mt-4 text-center text-sm font-semibold text-red-700">
-                    Do not make another payment until the previous payment is checked.
+                <div className="mt-5 rounded-xl border border-green-200 bg-green-50 p-4 text-left">
+                  <p className="font-bold text-green-900">
+                    Pay securely with Razorpay
                   </p>
-                )}
+                  <p className="mt-2 text-sm text-green-800">
+                    Enter the same email and mobile number used during signup.
+                    Pay exactly ₹{feeRupees.toFixed(0)}. Payment confirmation is
+                    handled automatically by the Razorpay webhook.
+                  </p>
+
+                  <form
+                    ref={paymentButtonFormRef}
+                    className="mt-4 flex justify-center"
+                  />
+                </div>
+
+                <p className="mt-4 text-center text-sm font-semibold text-orange-700">
+                  Do not pay more than once. This page checks payment status automatically.
+                </p>
 
               </div>
 

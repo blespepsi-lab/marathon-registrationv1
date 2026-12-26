@@ -1,9 +1,8 @@
 
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import Script from "next/script";
 
 type RaceCategory = {
   category_id: number;
@@ -68,6 +67,7 @@ function SignupForm() {
   const [message, setMessage] = useState("");
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [chestNumber, setChestNumber] = useState("");
+  const paymentButtonFormRef = useRef<HTMLFormElement | null>(null);
 
   // Show application errors in a popup instead of inline error text.
   useEffect(() => {
@@ -186,6 +186,35 @@ function SignupForm() {
       window.clearInterval(interval);
     };
   }, [createdParticipant]);
+
+  // Razorpay Payment Button requires its script to be a direct child of the
+  // form. Add it to the form after the payment section is mounted so the
+  // generated button remains inside the correct form element.
+  useEffect(() => {
+    if (!createdParticipant || paymentConfirmed) return;
+
+    const paymentForm = paymentButtonFormRef.current;
+    if (!paymentForm) return;
+
+    const existingScript = paymentForm.querySelector(
+      'script[data-payment_button_id="pl_UGk10Ejk8SVNCf"]'
+    );
+
+    if (existingScript) return;
+
+    const paymentScript = document.createElement("script");
+    paymentScript.src = "https://checkout.razorpay.com/v1/payment-button.js";
+    paymentScript.setAttribute(
+      "data-payment_button_id",
+      "pl_UGk10Ejk8SVNCf"
+    );
+    paymentScript.async = true;
+    paymentForm.appendChild(paymentScript);
+
+    return () => {
+      paymentScript.remove();
+    };
+  }, [createdParticipant, paymentConfirmed]);
 
   function handleChange(
     event: React.ChangeEvent<
@@ -460,13 +489,10 @@ function SignupForm() {
                     webhook verification.
                   </p>
 
-                  <form className="mt-4 flex justify-center">
-                    <Script
-                      src="https://checkout.razorpay.com/v1/payment-button.js"
-                      data-payment_button_id="pl_UGk10Ejk8SVNCf"
-                      async
-                    />
-                  </form>
+                  <form
+                    ref={paymentButtonFormRef}
+                    className="mt-4 flex justify-center"
+                  />
                 </div>
 
                 <p className="mt-4 text-sm font-medium text-orange-700">
