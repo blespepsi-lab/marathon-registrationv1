@@ -123,11 +123,11 @@ export async function POST(request: Request) {
     }
 
     // 9. Validate password
-    if (participantPassword.length < 8) {
+    if (participantPassword.length < 4) {
       return Response.json(
         {
           success: false,
-          message: "Password must contain at least 8 characters.",
+          message: "Password must contain at least 4 characters.",
         },
         { status: 400 }
       );
